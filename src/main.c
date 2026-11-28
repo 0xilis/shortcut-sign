@@ -53,7 +53,7 @@ void show_help(void) {
     printf("\n");
 }
 
-__attribute__((visibility ("hidden"))) static uint8_t *load_binary(const char *signedShortcutPath, size_t *binarySize) {
+static uint8_t *load_binary(const char *signedShortcutPath, size_t *binarySize) {
     /* load AEA archive into memory */
     FILE *fp = fopen(signedShortcutPath,"rb");
     if (!fp) {
@@ -77,7 +77,7 @@ __attribute__((visibility ("hidden"))) static uint8_t *load_binary(const char *s
     return aeaShortcutArchive;
 }
 
-__attribute__((visibility ("hidden"))) static uint8_t *malloc_binaryForExpansion(const char *signedShortcutPath, size_t *binarySize, size_t extraSize) {   
+static uint8_t *malloc_binaryForExpansion(const char *signedShortcutPath, size_t *binarySize, size_t extraSize) {   
     /* load AEA archive into memory */
     FILE *fp = fopen(signedShortcutPath,"rb");
     if (!fp) {
