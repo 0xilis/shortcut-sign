@@ -1,12 +1,37 @@
 # shortcut-sign
- Open-Source Signed Shortcut CLI tool for Linux+macOS
-
-Build by doing `make` after using git to init the submodules.
+ Open-Source Signed Shortcut CLI tool for Linux, macOS, and Windows
 
 # Dependencies
 
 - OpenSSL
 - libplist 2.0
+
+# Compiling
+
+Note that shortcut-sign depends a lot on submodules (ex, libshortcutsign). To clone, use `git clone --recurse-submodules https://github.com/0xilis/shortcut-sign.git`
+
+### Building on OS X / Linux
+
+After installing the dependencies, build by doing `make`. The binary for your platform should output to `build/usr/bin/shortcut-sign`.
+
+Note that if your Linux or BSD environment does not supply clang/llvm, you can use GCC instead via `make CC=gcc`.
+
+### Building on Windows
+
+Windows support is done via MSYS2 via the UCRT64 environment. Install MSYS2 (the default environment should be UCRT64) and install the dependencies:
+
+```
+pacman -S --needed \
+  git \
+  make \
+  mingw-w64-ucrt-x86_64-gcc \
+  mingw-w64-ucrt-x86_64-binutils \
+  mingw-w64-ucrt-x86_64-openssl \
+  mingw-w64-ucrt-x86_64-zlib \
+  mingw-w64-ucrt-x86_64-libplist
+```
+
+Afterwards, clone and `cd` to the directory, and `make CC=gcc`.
 
 # CLI Usage
 ```
