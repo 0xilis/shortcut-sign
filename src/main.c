@@ -252,7 +252,7 @@ int main(int argc, const char * argv[]) {
 
     /* SS_CMD_VERSION is the only command where inputPath is not needed */
     if (SS_CMD_VERSION == ssCommand) {
-        printf("1.0 Beta 7\n");
+        printf("1.0.0\n");
         return 0;
     }
     if (!inputPath) {
