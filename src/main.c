@@ -7,6 +7,12 @@
 
 #define OPTSTR "i:o:u:k:a:hvr"
 
+/* For options I just want a longoption for, only for --verify currently */
+enum {
+    OPT_VERIFY = 256,
+    OPT_RAW_AUTH
+};
+
 struct option long_options[] = {
     {"input", required_argument, NULL, 'i'},
     {"output", required_argument, NULL, 'o'},
@@ -15,6 +21,8 @@ struct option long_options[] = {
     {"auth", required_argument, NULL, 'a'},
     {"raw_aar", no_argument, NULL, 'r'},
     {"help", no_argument, NULL, 'h'},
+    {"verify", no_argument, NULL, OPT_VERIFY},
+    {"raw_auth", no_argument, NULL, OPT_RAW_AUTH},
     {NULL, 0, NULL, 0}
 };
 
@@ -48,8 +56,11 @@ void show_help(void) {
     printf(" -k: for signing/resigning, specify file containing ASN1 private ECDSA-P256 key\n");
     printf(" -a: for signing, specify file containing auth data\n");
     printf(" -r/-raw_aar: flag to specify extracting the raw aar or sign raw aar data instead of plist\n");
+    printf(" --raw_auth: flag for verify to specify input is raw auth data instead of signed shortcut\n");
     /* printf(" -q: for signing, specify QMC file instead of key/auth\n"); */
     printf(" -h: this ;-)\n");
+    printf("\n");
+    printf("For help on specific commands, try shortcut-sign <command> -h\n");
     printf("\n");
 }
 
@@ -58,18 +69,31 @@ static uint8_t *load_binary(const char *signedShortcutPath, size_t *binarySize) 
     FILE *fp = fopen(signedShortcutPath,"rb");
     if (!fp) {
         fprintf(stderr,"shortcut-sign: load_binary could not open path\n");
-        return 0;
+        return NULL;
     }
-    fseek(fp, 0, SEEK_END);
+    if (fseek(fp, 0, SEEK_END) != 0) {
+        fprintf(stderr,"shortcut-sign: load_binary fseek(SEEK_END) failed\n");
+        fclose(fp);
+        return NULL;
+    }
     size_t _binarySize = ftell(fp);
-    fseek(fp, 0, SEEK_SET);
+    if (_binarySize < 0) {
+        fprintf(stderr,"shortcut-sign: load_binary ftell(fp) failed\n");
+        fclose(fp);
+        return NULL;
+    }
+    if (fseek(fp, 0, SEEK_SET) != 0) {
+        fprintf(stderr,"shortcut-sign: load_binary fseek(SEEK_SET) failed\n");
+        fclose(fp);
+        return NULL;
+    }
     uint8_t *aeaShortcutArchive = malloc(_binarySize);
     size_t n = fread(aeaShortcutArchive, 1, _binarySize, fp);
     fclose(fp);
     if (n != _binarySize) {
         fprintf(stderr,"shortcut-sign: load_binary could not read entire file\n");
         free(aeaShortcutArchive);
-        return 0;
+        return NULL;
     }
     if (binarySize) {
         *binarySize = _binarySize;
@@ -82,20 +106,39 @@ static uint8_t *malloc_binaryForExpansion(const char *signedShortcutPath, size_t
     FILE *fp = fopen(signedShortcutPath,"rb");
     if (!fp) {
         fprintf(stderr,"shortcut-sign: malloc_binaryForExpansion could not open path\n");
-        return 0;
+        return NULL;
     }
-    fseek(fp, 0, SEEK_END);
+    if (fseek(fp, 0, SEEK_END) != 0) {
+        fprintf(stderr,"shortcut-sign: malloc_binaryForExpansion fseek(SEEK_END) failed\n");
+        fclose(fp);
+        return NULL;
+    }
     size_t _binarySize = ftell(fp);
-    fseek(fp, 0, SEEK_SET);
+    if (_binarySize < 0) {
+        fprintf(stderr,"shortcut-sign: malloc_binaryForExpansion ftell(fp) failed\n");
+        fclose(fp);
+        return NULL;
+    }
+    if (fseek(fp, 0, SEEK_SET) != 0) {
+        fprintf(stderr,"shortcut-sign: malloc_binaryForExpansion fseek(SEEK_SET) failed\n");
+        fclose(fp);
+        return NULL;
+    }
 
     /* Check for integer overflow */
     size_t mallocSize = _binarySize + extraSize;
     if (mallocSize < _binarySize || mallocSize < extraSize) {
         fprintf(stderr,"shortcut-sign: malloc_binaryForExpansion overflowed size\n");
-        return 0;
+        fclose(fp);
+        return NULL;
     }
 
     uint8_t *aeaShortcutArchive = malloc(mallocSize);
+    if (!aeaShortcutArchive) {
+        fprintf(stderr,"shortcut-sign: malloc_binaryForExpansion failed to malloc() file\n");
+        fclose(fp);
+        return NULL;
+    }
     /* 0 out all extra bytes we allocate, all after _binarySize */
     memset(aeaShortcutArchive + _binarySize, 0, extraSize);
     size_t n = fread(aeaShortcutArchive, 1, _binarySize, fp);
@@ -103,12 +146,27 @@ static uint8_t *malloc_binaryForExpansion(const char *signedShortcutPath, size_t
     if (n != _binarySize) {
         fprintf(stderr,"shortcut-sign: malloc_binaryForExpansion could not read entire file\n");
         free(aeaShortcutArchive);
-        return 0;
+        return NULL;
     }
     if (binarySize) {
         *binarySize = mallocSize;
     }
     return aeaShortcutArchive;
+}
+
+static const char *ss_format_to_string(SSFormat format) {
+    switch (format) {
+        case SHORTCUT_UNKNOWN_FORMAT:
+            return "SHORTCUT_UNKNOWN_FORMAT";
+        case SHORTCUT_UNSIGNED:
+            return "SHORTCUT_UNSIGNED";
+        case SHORTCUT_SIGNED_CONTACT:
+            return "SHORTCUT_SIGNED_CONTACT";
+        case SHORTCUT_SIGNED_ICLOUD:
+            return "SHORTCUT_SIGNED_ICLOUD";
+        default:
+            return "SHORTCUT_UNKNOWN_FORMAT";
+    }
 }
 
 int main(int argc, const char * argv[]) {
@@ -185,6 +243,8 @@ int main(int argc, const char * argv[]) {
     char *privateKeyPath = NULL;
     char *authDataPath = NULL;
     int showHelp = 0;
+    int doVerify = 0;
+    int rawAuthFlag = 0;
     
     /* Parse args */
     int opt;
@@ -204,6 +264,11 @@ int main(int argc, const char * argv[]) {
         } else if (opt == 'h') {
             /* Show help */
             showHelp = 1;
+        } else if (opt == OPT_VERIFY) {
+            /* Verify before/after resign / after sign / before extract */
+            doVerify = 1;
+        } else if (opt == OPT_RAW_AUTH) {
+            rawAuthFlag = 1;
         }
     }
     if (showHelp) {
@@ -215,17 +280,21 @@ int main(int argc, const char * argv[]) {
             printf("-o, --output <output>  path to output the signed shortcut\n");
             printf("-k, --key <key>        path to raw X9.63 ECDSA-P256 key\n");
             printf("-a, --auth <auth>      path to auth data plist for key\n\n");
+            printf("--verify               check if newly signed shortcut is verified\n\n");
         } else if (SS_CMD_EXTRACT == ssCommand) {
             printf("Usage: shortcut-sign extract --input <input> --output <output>\n\n");
             printf("Example: shortcut-sign extract -i signed.shortcut -o unsigned.shortcut\n\n");
             printf("Options:\n");
             printf("-i, --input <input>    path to the signed shortcut\n");
             printf("-o, --output <output>  path to output the unsigned shortcut\n\n");
+            printf("--raw-aar              output the raw aar containing the shortcut (normally auto-extracted)\n\n");
+            printf("--verify               verify shortcut before extraction\n\n");
         } else if (SS_CMD_VERIFY == ssCommand) {
             printf("Usage: shortcut-sign verify --input <input>\n\n");
             printf("Example: shortcut-sign verify -i signed.shortcut\n\n");
             printf("Options:\n");
             printf("-i, --input <input>    path to the signed shortcut\n\n");
+            printf("--raw-auth             specify input is raw auth data and not shortcut\n\n");
         } else if (SS_CMD_AUTH_EXTRACT == ssCommand) {
             printf("Usage: shortcut-sign auth --input <input> --output <output>\n\n");
             printf("Example: shortcut-sign auth -i signed.shortcut -o auth.plist\n\n");
@@ -252,7 +321,7 @@ int main(int argc, const char * argv[]) {
 
     /* SS_CMD_VERSION is the only command where inputPath is not needed */
     if (SS_CMD_VERSION == ssCommand) {
-        printf("1.0.0\n");
+        printf("1.1.0\n");
         return 0;
     }
     if (!inputPath) {
@@ -265,18 +334,39 @@ int main(int argc, const char * argv[]) {
             printf("No -o specified.\n");
             return 0;
         }
-        if (rawAarFlag) {
-            /* Not normal extraction; extract raw data (aar) */
+        if (rawAarFlag || doVerify) {
+            /*
+             * For --verify, to prevent TOCTOU in which the file
+             * is swapped after the verify() but before the extract(),
+             * we just have the file be loaded into memory.
+             *
+             * This could be bad for large files on limited memory
+             * machines, but shortcut files are so small anyway that
+             * this is not a problem.
+             */
             size_t signedShortcutSize = 0;
             uint8_t *signedShortcut = load_binary(inputPath, &signedShortcutSize);
             if (!signedShortcut) {
                 printf("Failed to load input\n");
                 return 0;
             }
-            size_t aarSize = 0;
-            uint8_t *aar = extract_signed_shortcut_buffer_aar(signedShortcut, signedShortcutSize, &aarSize);
-            if (!aar) {
-                printf("Failed to extract aar buffer\n");
+            if (doVerify) {
+                if (verify_signed_shortcut_buffer(signedShortcut, signedShortcutSize)) {
+                    printf("Verification failed. Refusing to extract.\n");
+                    free(signedShortcut);
+                    return 0;
+                }
+            }
+            size_t outSize = 0;
+            uint8_t *out;
+            if (rawAarFlag) {
+                /* Not normal extraction; extract raw data (aar) */
+                out = extract_signed_shortcut_buffer_aar(signedShortcut, signedShortcutSize, &outSize);
+            } else {
+                out = extract_signed_shortcut_buffer(signedShortcut, signedShortcutSize, &outSize);
+            }
+            if (!out) {
+                printf("Extraction failed.\n");
                 return 0;
             }
             FILE *fp = fopen(outputPath, "wb");
@@ -284,13 +374,14 @@ int main(int argc, const char * argv[]) {
                 printf("Failed to open output file.\n");
                 return 0;
             }
-            fwrite(aar, aarSize, 1, fp);
+            fwrite(out, outSize, 1, fp);
             fclose(fp);
             return 0;
-        }
-        if (extract_signed_shortcut(inputPath, outputPath)) {
-            printf("Extraction failed.\n");
-            return 0;
+        } else {
+            if (extract_signed_shortcut(inputPath, outputPath)) {
+                printf("Extraction failed.\n");
+                return 0;
+            }
         }
     } else if (SS_CMD_AUTH_EXTRACT == ssCommand) {
         if (!outputPath) {
@@ -307,20 +398,42 @@ int main(int argc, const char * argv[]) {
         uint8_t *authData = auth_data_from_shortcut(inputPath, &bufferSize);
         if (!authData) {
             printf("Failed to receive auth data from shortcut.\n");
+            fclose(fp);
             return 0;
         }
         if (!bufferSize) {
             printf("Failed to receive auth data from shortcut.\n");
+            free(authData);
+            fclose(fp);
             return 0;
         }
         fwrite(authData, bufferSize, 1, fp);
         fclose(fp);
         free(authData);
     } else if (SS_CMD_VERIFY == ssCommand) {
+        if (rawAuthFlag) {
+            size_t authDataSize = 0;
+
+            uint8_t *authData = load_binary(inputPath, &authDataSize);
+            if (!authData) {
+                fprintf(stderr, "Failed to load auth data.\n");
+                return 1;
+            }
+
+            if (verify_dict_auth_data(authData, authDataSize)) {
+                printf("Verification failed.\n");
+                free(authData);
+                return 1;
+            }
+
+            printf("Verification successful.\n");
+            free(authData);
+            return 0;
+        }
         if (verify_signed_shortcut(inputPath)) {
-            printf("Verification Failed\n");
+            printf("Verification failed\n");
         } else {
-            printf("Verification Successful\n");
+            printf("Verification successful\n");
         }
     } else if (SS_CMD_RESIGN == ssCommand) {
         if (!outputPath) {
@@ -363,11 +476,13 @@ int main(int argc, const char * argv[]) {
         uint8_t *aeaShortcutArchive = malloc_binaryForExpansion(inputPath, &aeaShortcutArchiveSize, unsignedPlistSize);
         if (!aeaShortcutArchive) {
             printf("Failed to load input AEA.\n");
+            free(unsignedPlist);
             return 0;
         }
         uint8_t *privateKey = load_binary(privateKeyPath, 0);
         if (!privateKey) {
             printf("Failed to load private key.\n");
+            free(unsignedPlist);
             return 0;
         }
 
@@ -467,11 +582,22 @@ int main(int argc, const char * argv[]) {
         fwrite(signedShortcut, signedShortcutSize, 1, fp);
         fclose(fp);
         free(signedShortcut);
+        if (verify_signed_shortcut(outputPath)) {
+            printf("Verification failed\n");
+        } else {
+            printf("Verification successful\n");
+        }
     } else if (SS_CMD_INFO == ssCommand) {
         size_t signedShortcutSize;
         uint8_t *signedShortcut = load_binary(inputPath, &signedShortcutSize);
         if (!signedShortcut) {
             printf("Failed to load unsigned plist.\n");
+            return 0;
+        }
+        SSFormat format = get_shortcut_format(signedShortcut, signedShortcutSize);
+        if (format == SHORTCUT_UNSIGNED) {
+            free(signedShortcut);
+            printf("Shortcut is unsigned\n");
             return 0;
         }
         print_shortcut_cert_info(signedShortcut, signedShortcutSize);
