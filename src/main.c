@@ -287,14 +287,14 @@ int main(int argc, const char * argv[]) {
             printf("Options:\n");
             printf("-i, --input <input>    path to the signed shortcut\n");
             printf("-o, --output <output>  path to output the unsigned shortcut\n\n");
-            printf("--raw-aar              output the raw aar containing the shortcut (normally auto-extracted)\n\n");
+            printf("-r, --raw_aar              output the raw aar containing the shortcut (normally auto-extracted)\n\n");
             printf("--verify               verify shortcut before extraction\n\n");
         } else if (SS_CMD_VERIFY == ssCommand) {
             printf("Usage: shortcut-sign verify --input <input>\n\n");
             printf("Example: shortcut-sign verify -i signed.shortcut\n\n");
             printf("Options:\n");
             printf("-i, --input <input>    path to the signed shortcut\n\n");
-            printf("--raw-auth             specify input is raw auth data and not shortcut\n\n");
+            printf("--raw_auth             specify input is raw auth data and not shortcut\n\n");
         } else if (SS_CMD_AUTH_EXTRACT == ssCommand) {
             printf("Usage: shortcut-sign auth --input <input> --output <output>\n\n");
             printf("Example: shortcut-sign auth -i signed.shortcut -o auth.plist\n\n");
