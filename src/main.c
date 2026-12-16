@@ -365,6 +365,7 @@ int main(int argc, const char * argv[]) {
             } else {
                 out = extract_signed_shortcut_buffer(signedShortcut, signedShortcutSize, &outSize);
             }
+            free(signedShortcut);
             if (!out) {
                 printf("Extraction failed.\n");
                 return 0;
@@ -372,10 +373,12 @@ int main(int argc, const char * argv[]) {
             FILE *fp = fopen(outputPath, "wb");
             if (!fp) {
                 printf("Failed to open output file.\n");
+                free(out);
                 return 0;
             }
             fwrite(out, outSize, 1, fp);
             fclose(fp);
+            free(out);
             return 0;
         } else {
             if (extract_signed_shortcut(inputPath, outputPath)) {
